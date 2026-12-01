@@ -1,0 +1,325 @@
+{
+  "name": "Condo NEXO · 01 Meta Ads para o painel",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "n1-schedule",
+      "name": "A cada 1 hora",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -640,
+        -80
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "n2-manual",
+      "name": "Testar agora",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -640,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-url",
+              "name": "supabase_url",
+              "value": "https://daxebgbgzmimtiwidvaj.supabase.co",
+              "type": "string"
+            },
+            {
+              "id": "cfg-sb-key",
+              "name": "supabase_secret_key",
+              "value": "COLE_AQUI_SUA_SB_SECRET_KEY",
+              "type": "string"
+            },
+            {
+              "id": "cfg-meta-tok",
+              "name": "meta_access_token",
+              "value": "COLE_AQUI_TOKEN_PADRAO_BM_CONDO_OU_DEIXE_VAZIO",
+              "type": "string"
+            },
+            {
+              "id": "cfg-meta-map",
+              "name": "meta_tokens_por_slug",
+              "value": "{\"alianca-pisos\":\"COLE_TOKEN_ALIANCA\",\"ferreira-rodrigues\":\"COLE_TOKEN_FERREIRA\"}",
+              "type": "string"
+            },
+            {
+              "id": "cfg-meta-ver",
+              "name": "meta_api_version",
+              "value": "v21.0",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n3-config",
+      "name": "Configuracoes (preencher aqui)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -380,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.supabase_url }}/rest/v1/clientes",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "select",
+              "value": "id,slug,nome,dono_nome,segmento,inicio_campanha,verba,meta_conta_anuncios,config_cliente(canais,metricas),painel_dados(dados)"
+            },
+            {
+              "name": "ativo",
+              "value": "eq.true"
+            },
+            {
+              "name": "meta_conta_anuncios",
+              "value": "not.is.null"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "n4-buscar-clientes",
+      "name": "Buscar clientes ativos (Supabase)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -120,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const cfg = $('Configuracoes (preencher aqui)').first().json;\nconst itens = $input.all();\n\n// Mapa de tokens por slug (cada cliente com seu proprio token e conta act_)\nlet tokensPorSlug = {};\ntry {\n  if (typeof cfg.meta_tokens_por_slug === 'string' && cfg.meta_tokens_por_slug.trim()) {\n    tokensPorSlug = JSON.parse(cfg.meta_tokens_por_slug);\n  } else if (cfg.meta_tokens_por_slug && typeof cfg.meta_tokens_por_slug === 'object') {\n    tokensPorSlug = cfg.meta_tokens_por_slug;\n  }\n} catch (e) {\n  throw new Error('JSON invalido em meta_tokens_por_slug: ' + e.message);\n}\n\n// Data de hoje em America/Sao_Paulo (YYYY-MM-DD)\nconst agora = new Date();\nconst sp = new Date(agora.getTime() - 3 * 60 * 60 * 1000);\nconst hoje = sp.toISOString().slice(0, 10);\n\nconst saida = [];\n\nfor (const item of itens) {\n  const c = item.json;\n  if (!c || !c.id || !c.meta_conta_anuncios) continue;\n\n  const cfgCli = Array.isArray(c.config_cliente) ? c.config_cliente[0] : (c.config_cliente || {});\n  const painelRow = Array.isArray(c.painel_dados) ? c.painel_dados[0] : (c.painel_dados || {});\n\n  const metaCfg = (cfgCli && cfgCli.canais && cfgCli.canais.meta) ? cfgCli.canais.meta : { ativo: true, captacao: 'lp' };\n  if (metaCfg.ativo === false) continue;\n\n  // Usa o token especifico do cliente (por slug) ou cai para o token padrao se o do slug nao estiver preenchido\n  const tokSlug = tokensPorSlug[c.slug];\n  const tokenCliente = (tokSlug && !String(tokSlug).startsWith('COLE_')) ? tokSlug : cfg.meta_access_token;\n  if (!tokenCliente || String(tokenCliente).startsWith('COLE_')) continue;\n\n  const actRaw = String(c.meta_conta_anuncios).trim();\n  const actId = actRaw.startsWith('act_') ? actRaw : ('act_' + actRaw);\n  if (actId === 'act_0000000000000000') continue;\n  const inicio = c.inicio_campanha ? String(c.inicio_campanha).slice(0, 10) : hoje;\n  const since = inicio <= hoje ? inicio : hoje;\n\n  saida.push({\n    json: {\n      cliente_id: c.id,\n      cliente: c,\n      captacao: metaCfg.captacao || 'lp',\n      dados_atuais: (painelRow && painelRow.dados) ? painelRow.dados : {},\n      act_id: actId,\n      since,\n      until: hoje,\n      supabase_url: cfg.supabase_url,\n      supabase_secret_key: cfg.supabase_secret_key,\n      meta_access_token: tokenCliente,\n      meta_api_version: cfg.meta_api_version || 'v21.0'\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "id": "n5-filtrar",
+      "name": "Filtrar clientes com Meta ativa",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        140,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://graph.facebook.com/{{ $json.meta_api_version }}/{{ $json.act_id }}/insights",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "level",
+              "value": "account"
+            },
+            {
+              "name": "fields",
+              "value": "impressions,reach,inline_link_clicks,clicks,spend,actions"
+            },
+            {
+              "name": "time_range",
+              "value": "={{ JSON.stringify({ since: $json.since, until: $json.until }) }}"
+            },
+            {
+              "name": "access_token",
+              "value": "={{ $json.meta_access_token }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "n6-meta-insights",
+      "name": "Buscar Meta Ads Insights",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        400,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const ctxItems = $('Filtrar clientes com Meta ativa').all();\nconst resItems = $input.all();\nconst nowSp = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().replace('Z', '-03:00');\nconst saida = [];\n\nfor (let i = 0; i < resItems.length; i++) {\n  const ctx = ctxItems[i] && ctxItems[i].json;\n  if (!ctx) continue;\n\n  const httpRes = resItems[i].json || {};\n  const statusCode = Number(httpRes.statusCode || 200);\n  const metaRes = (httpRes.body !== undefined) ? httpRes.body : httpRes;\n\n  // Se o token/conta deste cliente falhou na Meta, pula sem zerar o painel nem derrubar os outros clientes\n  if (statusCode >= 400 || (metaRes && metaRes.error)) {\n    continue;\n  }\n\n  const ins = (metaRes && Array.isArray(metaRes.data) && metaRes.data[0]) ? metaRes.data[0] : {};\n\n  const impressoes = Number(ins.impressions || 0);\n  const alcance = Number(ins.reach || 0);\n  const cliques = Number(ins.inline_link_clicks || ins.clicks || 0);\n  const valorUsado = Math.round(Number(ins.spend || 0) * 100) / 100;\n\n  // Leads do formulario nativo da Meta (fica 0 se captacao = 'lp')\n  let formNativo = 0;\n  if (ctx.captacao !== 'lp' && Array.isArray(ins.actions)) {\n    const leadAction =\n      ins.actions.find(a => a.action_type === 'lead') ||\n      ins.actions.find(a => a.action_type === 'onsite_conversion.lead_grouped');\n    if (leadAction) formNativo = Number(leadAction.value || 0);\n  }\n\n  // Preserva tudo que ja existe em painel_dados.dados (CRM, LP, Google, origens)\n  const dados = JSON.parse(JSON.stringify(ctx.dados_atuais || {}));\n  dados.cliente = {\n    nome: ctx.cliente.nome,\n    dono: ctx.cliente.dono_nome || (dados.cliente && dados.cliente.dono) || '',\n    segmento: ctx.cliente.segmento || (dados.cliente && dados.cliente.segmento) || ''\n  };\n  dados.atualizado_em = nowSp;\n\n  dados.plataformas = dados.plataformas || {};\n  const prevMeta = dados.plataformas.meta || {};\n  const prevLp = prevMeta.lp || { visitas: 0, cliques_botao: 0, formularios: 0 };\n\n  dados.plataformas.meta = {\n    ativo: true,\n    inicio: ctx.since,\n    verba: Number(ctx.cliente.verba || prevMeta.verba || 0),\n    valor_usado: valorUsado,\n    captacao: ctx.captacao,\n    impressoes,\n    alcance,\n    cliques,\n    formulario_nativo: formNativo,\n    lp: prevLp\n  };\n\n  // Marca a origem 'formulario' como conectada quando houver dados da Meta\n  if (Array.isArray(dados.origens)) {\n    dados.origens = dados.origens.map(o => {\n      if (o.id === 'formulario') {\n        return { ...o, conectado: (impressoes > 0 || valorUsado > 0 || o.leads > 0) };\n      }\n      return o;\n    });\n  }\n\n  saida.push({\n    json: {\n      cliente_id: ctx.cliente_id,\n      slug: ctx.cliente.slug,\n      atualizado_em: nowSp,\n      dados,\n      supabase_url: ctx.supabase_url,\n      supabase_secret_key: ctx.supabase_secret_key\n    }\n  });\n}\n\nreturn saida;"
+      },
+      "id": "n7-montar-json",
+      "name": "Montar JSON atualizado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.supabase_url }}/rest/v1/painel_dados",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "on_conflict",
+              "value": "cliente_id"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "resolution=merge-duplicates,return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ cliente_id: $json.cliente_id, dados: $json.dados, atualizado_em: $json.atualizado_em }) }}",
+        "options": {}
+      },
+      "id": "n8-gravar-supabase",
+      "name": "Gravar painel_dados (Supabase)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        920,
+        20
+      ]
+    }
+  ],
+  "connections": {
+    "A cada 1 hora": {
+      "main": [
+        [
+          {
+            "node": "Configuracoes (preencher aqui)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Testar agora": {
+      "main": [
+        [
+          {
+            "node": "Configuracoes (preencher aqui)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuracoes (preencher aqui)": {
+      "main": [
+        [
+          {
+            "node": "Buscar clientes ativos (Supabase)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar clientes ativos (Supabase)": {
+      "main": [
+        [
+          {
+            "node": "Filtrar clientes com Meta ativa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar clientes com Meta ativa": {
+      "main": [
+        [
+          {
+            "node": "Buscar Meta Ads Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar Meta Ads Insights": {
+      "main": [
+        [
+          {
+            "node": "Montar JSON atualizado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar JSON atualizado": {
+      "main": [
+        [
+          {
+            "node": "Gravar painel_dados (Supabase)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "tags": []
+}
+

@@ -1,0 +1,1083 @@
+{
+  "name": "Condo NEXO · 08 Gestao de Equipe (Supabase Auth)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "nexo-equipe",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "eq-webhook",
+      "name": "Webhook Equipe (POST nexo-equipe)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -980,
+        80
+      ],
+      "webhookId": "nexo-equipe"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-url",
+              "name": "supabase_url",
+              "value": "https://daxebgbgzmimtiwidvaj.supabase.co",
+              "type": "string"
+            },
+            {
+              "id": "cfg-key",
+              "name": "supabase_secret_key",
+              "value": "COLE_AQUI_SUA_SB_SECRET_KEY",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "eq-config",
+      "name": "Configuracoes (preencher aqui)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -740,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.supabase_url }}/auth/v1/user",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ ($json.headers && ($json.headers.authorization || $json.headers.Authorization)) || '' }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "eq-auth-user",
+      "name": "Validar sessao JWT (Supabase)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -480,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Configuracoes (preencher aqui)').item.json.supabase_url }}/rest/v1/acessos",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "select",
+              "value": "perfil,ativo"
+            },
+            {
+              "name": "user_id",
+              "value": "=eq.{{ $json.id || '00000000-0000-0000-0000-000000000000' }}"
+            },
+            {
+              "name": "ativo",
+              "value": "eq.true"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Configuracoes (preencher aqui)').item.json.supabase_secret_key }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "eq-check-master",
+      "name": "Verificar perfil Master/Dev",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -220,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const cfg = $('Configuracoes (preencher aqui)').item.json;\nconst body = (cfg && cfg.body && typeof cfg.body === 'object') ? cfg.body : {};\nconst userRes = $('Validar sessao JWT (Supabase)').item.json;\nconst acessoBody = $input.item.json && $input.item.json.body;\nconst acesso = Array.isArray(acessoBody) ? acessoBody[0] : null;\n\nfunction gerarSenha() {\n  const letras = 'abcdefghjkmnpqrstuvwxyz';\n  const nums = '23456789';\n  let out = 'Nexo-';\n  for (let i = 0; i < 4; i++) out += nums[Math.floor(Math.random() * nums.length)];\n  out += letras[Math.floor(Math.random() * letras.length)] + letras[Math.floor(Math.random() * letras.length)];\n  return out;\n}\n\nfunction normalizarIds(lista, fallbackId) {\n  const arr = Array.isArray(lista) ? lista : (fallbackId ? [fallbackId] : []);\n  return [...new Set(arr.map(x => String(x || '').trim()).filter(Boolean))];\n}\n\nif (!userRes || !userRes.id) {\n  return { json: { rota: 'erro', status: 401, error: 'Sessão inválida ou expirada. Faça login novamente.' } };\n}\nif (!acesso || !acesso.ativo || !['master', 'dev'].includes(acesso.perfil)) {\n  return { json: { rota: 'erro', status: 403, error: 'Apenas perfis Master e Desenvolvedor podem gerenciar acessos.' } };\n}\n\nconst acao = String(body.acao || '').trim().toLowerCase();\nif (!['criar', 'editar', 'resetar', 'remover'].includes(acao)) {\n  return { json: { rota: 'erro', status: 400, error: 'Ação inválida. Use criar, editar, resetar ou remover.' } };\n}\n\nconst perfisValidos = ['master', 'dev', 'dono', 'equipe'];\nconst perfil = String(body.perfil || 'equipe').trim().toLowerCase();\nconst nome = String(body.nome || '').trim();\nconst email = String(body.email || '').trim().toLowerCase();\nconst loginRaw = String(body.login || '').trim().toLowerCase();\nconst cargo = String(body.cargo || '').trim();\nconst verTodos = body.ver_todos_clientes !== undefined\n  ? Boolean(body.ver_todos_clientes)\n  : (['master', 'dev'].includes(perfil) && !body.cliente_id && (!Array.isArray(body.clientes_ids) || body.clientes_ids.length === 0));\nconst clientesIds = verTodos ? [] : normalizarIds(body.clientes_ids, body.cliente_id);\nconst clienteIdPrincipal = verTodos ? null : (clientesIds[0] || null);\nconst trocarSenha = body.trocar_senha !== undefined ? Boolean(body.trocar_senha) : true;\n\nconst senhaInformada = typeof body.senha === 'string' && body.senha.trim() ? body.senha.trim() : '';\nconst senhaSugerida = typeof body.senha_sugerida === 'string' && body.senha_sugerida.trim() ? body.senha_sugerida.trim() : '';\nconst senhaFinal = senhaInformada || senhaSugerida || gerarSenha();\n\nif (acao === 'criar') {\n  if (!nome) {\n    return { json: { rota: 'erro', status: 400, error: 'Informe o nome do usuário.' } };\n  }\n  if (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) {\n    return { json: { rota: 'erro', status: 400, error: 'Informe um e-mail válido.' } };\n  }\n  if (loginRaw && !/^[a-z0-9._@-]{3,60}$/.test(loginRaw)) {\n    return { json: { rota: 'erro', status: 400, error: 'O login deve ter de 3 a 60 caracteres (letras, números, ponto, traço ou underline, sem espaços).' } };\n  }\n  if (!perfisValidos.includes(perfil)) {\n    return { json: { rota: 'erro', status: 400, error: 'Perfil inválido.' } };\n  }\n  if (senhaFinal.length < 8) {\n    return { json: { rota: 'erro', status: 400, error: 'A senha precisa ter pelo menos 8 caracteres.' } };\n  }\n  if (!verTodos && clientesIds.length === 0) {\n    return { json: { rota: 'erro', status: 400, error: 'Selecione ao menos um ambiente (cliente) ou marque Todos os ambientes.' } };\n  }\n}\n\nif (acao === 'editar') {\n  if (!body.acesso_id) {\n    return { json: { rota: 'erro', status: 400, error: 'ID do acesso não informado.' } };\n  }\n  if (body.perfil !== undefined && !perfisValidos.includes(perfil)) {\n    return { json: { rota: 'erro', status: 400, error: 'Perfil inválido.' } };\n  }\n  if (loginRaw && !/^[a-z0-9._@-]{3,60}$/.test(loginRaw)) {\n    return { json: { rota: 'erro', status: 400, error: 'O login deve ter de 3 a 60 caracteres sem espaços.' } };\n  }\n  if (!verTodos && clientesIds.length === 0) {\n    return { json: { rota: 'erro', status: 400, error: 'Selecione ao menos um ambiente (cliente) ou marque Todos os ambientes.' } };\n  }\n}\n\nif (acao === 'resetar') {\n  if (!body.user_id || !body.acesso_id) {\n    return { json: { rota: 'erro', status: 400, error: 'Usuário ou acesso não informado para reset de senha.' } };\n  }\n  if (senhaInformada && senhaInformada.length < 8) {\n    return { json: { rota: 'erro', status: 400, error: 'A nova senha precisa ter pelo menos 8 caracteres.' } };\n  }\n}\n\nif (acao === 'remover') {\n  if (!body.acesso_id || !body.user_id) {\n    return { json: { rota: 'erro', status: 400, error: 'Usuário ou acesso não informado para remoção.' } };\n  }\n  if (String(body.user_id) === String(userRes.id)) {\n    return { json: { rota: 'erro', status: 400, error: 'Você não pode remover o seu próprio acesso.' } };\n  }\n}\n\nconst editPatch = {\n  nome: nome || undefined,\n  login: body.login !== undefined ? (loginRaw || null) : undefined,\n  cargo: body.cargo !== undefined ? cargo : undefined,\n  perfil: body.perfil !== undefined ? perfil : undefined,\n  trocar_senha: body.trocar_senha !== undefined ? trocarSenha : undefined,\n  ver_todos_clientes: verTodos,\n  clientes_ids: clientesIds,\n  cliente_id: clienteIdPrincipal\n};\nfor (const k of Object.keys(editPatch)) {\n  if (editPatch[k] === undefined) delete editPatch[k];\n}\n\nreturn {\n  json: {\n    rota: acao,\n    acao,\n    nome,\n    login: loginRaw || null,\n    email,\n    cargo,\n    perfil,\n    ver_todos_clientes: verTodos,\n    clientes_ids: clientesIds,\n    cliente_id: clienteIdPrincipal,\n    trocar_senha: trocarSenha,\n    acesso_id: body.acesso_id || null,\n    user_id: body.user_id || null,\n    senha_provisoria: senhaFinal,\n    edit_patch: editPatch,\n    supabase_url: cfg.supabase_url,\n    supabase_secret_key: cfg.supabase_secret_key\n  }\n};"
+      },
+      "id": "eq-preparar",
+      "name": "Validar acesso e preparar acao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        40,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.rota }}",
+                    "rightValue": "erro",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "erro"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.rota }}",
+                    "rightValue": "criar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "criar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.rota }}",
+                    "rightValue": "editar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "editar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.rota }}",
+                    "rightValue": "resetar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "resetar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.rota }}",
+                    "rightValue": "remover",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "remover"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "eq-switch",
+      "name": "Roteador de acao",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        300,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: $json.error || 'Erro ao processar solicitação.' }) }}",
+        "options": {
+          "responseCode": "={{ $json.status || 400 }}"
+        }
+      },
+      "id": "eq-resp-err",
+      "name": "Responder Erro",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1580,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.supabase_url }}/auth/v1/admin/users",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ email: $json.email, password: $json.senha_provisoria, email_confirm: true, user_metadata: { nome: $json.nome, login: $json.login } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "eq-auth-create",
+      "name": "Criar usuario (Auth)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        580,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const res = $input.item.json || {};\nconst st = Number(res.statusCode || 200);\nconst b = (res.body && typeof res.body === 'object') ? res.body : {};\nif (st >= 400 || !b.id) {\n  const raw = String(b.msg || b.message || b.error_description || b.error || 'Não foi possível criar o usuário no Supabase Auth.');\n  const friendly = /already been registered|already exists|duplicate/i.test(raw)\n    ? 'Este e-mail já está cadastrado no Supabase Auth.'\n    : raw;\n  return { json: { auth_ok: false, status: st >= 400 ? st : 400, error: friendly } };\n}\nreturn { json: { auth_ok: true, created_user_id: b.id } };"
+      },
+      "id": "eq-check-auth-create",
+      "name": "Checar criacao Auth",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        820,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.auth_ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "eq-if-auth-ok",
+      "name": "Auth criado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Validar acesso e preparar acao').item.json.supabase_url }}/rest/v1/acessos",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Validar acesso e preparar acao').item.json.supabase_secret_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ user_id: $json.created_user_id, cliente_id: $('Validar acesso e preparar acao').item.json.cliente_id, clientes_ids: $('Validar acesso e preparar acao').item.json.clientes_ids, ver_todos_clientes: $('Validar acesso e preparar acao').item.json.ver_todos_clientes, nome: $('Validar acesso e preparar acao').item.json.nome, login: $('Validar acesso e preparar acao').item.json.login, email: $('Validar acesso e preparar acao').item.json.email, cargo: $('Validar acesso e preparar acao').item.json.cargo, perfil: $('Validar acesso e preparar acao').item.json.perfil, trocar_senha: $('Validar acesso e preparar acao').item.json.trocar_senha, ativo: true }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "eq-insert-acesso",
+      "name": "Gravar em acessos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1280,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const res = $input.item.json || {};\nconst st = Number(res.statusCode || 200);\nconst b = res.body;\nconst prep = $('Validar acesso e preparar acao').item.json;\nconst createdUid = $('Checar criacao Auth').item.json.created_user_id;\nif (st >= 400) {\n  const msgRaw = (b && typeof b === 'object') ? String(b.message || b.details || b.error || 'Erro ao gravar acesso.') : 'Erro ao gravar acesso.';\n  const friendly = /idx_acessos_login_unique|login/i.test(msgRaw) && /23505|duplicate|unique/i.test(JSON.stringify(b || ''))\n    ? 'Este login já está em uso por outro usuário.'\n    : msgRaw;\n  return {\n    json: {\n      acesso_ok: false,\n      status: st,\n      error: friendly,\n      rollback_user_id: createdUid,\n      supabase_url: prep.supabase_url,\n      supabase_secret_key: prep.supabase_secret_key\n    }\n  };\n}\nreturn {\n  json: {\n    acesso_ok: true,\n    acesso: Array.isArray(b) ? b[0] : b,\n    senha_provisoria: prep.senha_provisoria,\n    trocar_senha: prep.trocar_senha\n  }\n};"
+      },
+      "id": "eq-check-acesso-insert",
+      "name": "Checar gravacao acessos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.acesso_ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "eq-if-acesso-ok",
+      "name": "Acesso gravado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $json.supabase_url }}/auth/v1/admin/users/{{ $json.rollback_user_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "eq-auth-rollback",
+      "name": "Reverter usuario Auth",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const err = $('Checar gravacao acessos').item.json;\nreturn { json: { status: err.status || 400, error: err.error || 'Erro ao gravar acesso.' } };"
+      },
+      "id": "eq-rollback-err",
+      "name": "Preparar erro rollback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, senha_provisoria: $json.senha_provisoria, trocar_senha: $json.trocar_senha, acesso: $json.acesso }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "eq-resp-criar",
+      "name": "Responder Criado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $json.supabase_url }}/rest/v1/acessos",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "id",
+              "value": "=eq.{{ $json.acesso_id }}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.edit_patch) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "eq-edit-acesso",
+      "name": "Atualizar em acessos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        580,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const res = $input.item.json || {};\nconst st = Number(res.statusCode || 200);\nconst b = res.body;\nif (st >= 400) {\n  const msgRaw = (b && typeof b === 'object') ? String(b.message || b.details || b.error || 'Erro ao atualizar acesso.') : 'Erro ao atualizar acesso.';\n  const friendly = /idx_acessos_login_unique|login/i.test(msgRaw) && /23505|duplicate|unique/i.test(JSON.stringify(b || ''))\n    ? 'Este login já está em uso por outro usuário.'\n    : msgRaw;\n  return { json: { status: st, payload: { ok: false, error: friendly } } };\n}\nreturn { json: { status: 200, payload: { ok: true, acesso: Array.isArray(b) ? b[0] : b } } };"
+      },
+      "id": "eq-check-edit",
+      "name": "Verificar resposta edicao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        840,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "responseCode": "={{ $json.status || 200 }}"
+        }
+      },
+      "id": "eq-resp-edit",
+      "name": "Responder Editado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $json.supabase_url }}/auth/v1/admin/users/{{ $json.user_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ password: $json.senha_provisoria }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "eq-auth-reset",
+      "name": "Atualizar senha (Auth)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        580,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('Validar acesso e preparar acao').item.json.supabase_url }}/rest/v1/acessos",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "id",
+              "value": "=eq.{{ $('Validar acesso e preparar acao').item.json.acesso_id }}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Validar acesso e preparar acao').item.json.supabase_secret_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ trocar_senha: $('Validar acesso e preparar acao').item.json.trocar_senha }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "eq-patch-reset",
+      "name": "Atualizar flag trocar_senha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        840,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, senha_provisoria: $('Validar acesso e preparar acao').item.json.senha_provisoria, trocar_senha: $('Validar acesso e preparar acao').item.json.trocar_senha }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "eq-resp-reset",
+      "name": "Responder Resetado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $json.supabase_url }}/rest/v1/acessos",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "id",
+              "value": "=eq.{{ $json.acesso_id }}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ativo: false }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "eq-patch-rm",
+      "name": "Desativar em acessos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        580,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('Validar acesso e preparar acao').item.json.supabase_url }}/auth/v1/admin/users/{{ $('Validar acesso e preparar acao').item.json.user_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Validar acesso e preparar acao').item.json.supabase_secret_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ban_duration: '876000h' }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "eq-auth-ban",
+      "name": "Bloquear login (Auth)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        840,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "eq-resp-rm",
+      "name": "Responder Removido",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        520
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Equipe (POST nexo-equipe)": {
+      "main": [
+        [
+          {
+            "node": "Configuracoes (preencher aqui)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuracoes (preencher aqui)": {
+      "main": [
+        [
+          {
+            "node": "Validar sessao JWT (Supabase)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar sessao JWT (Supabase)": {
+      "main": [
+        [
+          {
+            "node": "Verificar perfil Master/Dev",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar perfil Master/Dev": {
+      "main": [
+        [
+          {
+            "node": "Validar acesso e preparar acao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar acesso e preparar acao": {
+      "main": [
+        [
+          {
+            "node": "Roteador de acao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Roteador de acao": {
+      "main": [
+        [
+          {
+            "node": "Responder Erro",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Criar usuario (Auth)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Atualizar em acessos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Atualizar senha (Auth)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Desativar em acessos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Criar usuario (Auth)": {
+      "main": [
+        [
+          {
+            "node": "Checar criacao Auth",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Checar criacao Auth": {
+      "main": [
+        [
+          {
+            "node": "Auth criado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auth criado?": {
+      "main": [
+        [
+          {
+            "node": "Gravar em acessos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder Erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar em acessos": {
+      "main": [
+        [
+          {
+            "node": "Checar gravacao acessos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Checar gravacao acessos": {
+      "main": [
+        [
+          {
+            "node": "Acesso gravado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Acesso gravado?": {
+      "main": [
+        [
+          {
+            "node": "Responder Criado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reverter usuario Auth",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reverter usuario Auth": {
+      "main": [
+        [
+          {
+            "node": "Preparar erro rollback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar erro rollback": {
+      "main": [
+        [
+          {
+            "node": "Responder Erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar em acessos": {
+      "main": [
+        [
+          {
+            "node": "Verificar resposta edicao",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar resposta edicao": {
+      "main": [
+        [
+          {
+            "node": "Responder Editado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar senha (Auth)": {
+      "main": [
+        [
+          {
+            "node": "Atualizar flag trocar_senha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Atualizar flag trocar_senha": {
+      "main": [
+        [
+          {
+            "node": "Responder Resetado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Desativar em acessos": {
+      "main": [
+        [
+          {
+            "node": "Bloquear login (Auth)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bloquear login (Auth)": {
+      "main": [
+        [
+          {
+            "node": "Responder Removido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "tags": []
+}

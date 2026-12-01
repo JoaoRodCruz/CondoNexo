@@ -1,0 +1,327 @@
+{
+  "name": "Condo NEXO · 04 CRM (Odoo) para o painel",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "crm-cron",
+      "name": "A cada 15 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -760,
+        -80
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "crm-manual",
+      "name": "Testar agora",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -760,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-sb-url",
+              "name": "supabase_url",
+              "value": "https://daxebgbgzmimtiwidvaj.supabase.co",
+              "type": "string"
+            },
+            {
+              "id": "cfg-sb-key",
+              "name": "supabase_secret_key",
+              "value": "COLE_AQUI_SUA_SB_SECRET_KEY",
+              "type": "string"
+            },
+            {
+              "id": "cfg-odoo-url",
+              "name": "odoo_url",
+              "value": "https://crm.condoperformance.com.br",
+              "type": "string"
+            },
+            {
+              "id": "cfg-odoo-db",
+              "name": "odoo_db",
+              "value": "condo-odoo",
+              "type": "string"
+            },
+            {
+              "id": "cfg-odoo-uid",
+              "name": "odoo_uid",
+              "value": 2,
+              "type": "number"
+            },
+            {
+              "id": "cfg-odoo-key",
+              "name": "odoo_api_key",
+              "value": "2b606bc1a7a58cf0469de3948394a97d3456c288",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "crm-config",
+      "name": "Configuracoes (preencher aqui)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -500,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.supabase_url }}/rest/v1/clientes",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "select",
+              "value": "id,slug,nome,dono_nome,segmento,inicio_campanha,verba,crm_empresa_id,crm_equipe_id,config_cliente(canais,mapa_etapas),painel_dados(dados)"
+            },
+            {
+              "name": "ativo",
+              "value": "eq.true"
+            },
+            {
+              "name": "crm_equipe_id",
+              "value": "not.is.null"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "crm-get-clientes",
+      "name": "Buscar clientes com CRM (Supabase)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -220,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuracoes (preencher aqui)').first().json.odoo_url }}/jsonrpc",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ jsonrpc: '2.0', method: 'call', id: 2, params: { service: 'object', method: 'execute_kw', args: [$('Configuracoes (preencher aqui)').first().json.odoo_db, Number($('Configuracoes (preencher aqui)').first().json.odoo_uid), $('Configuracoes (preencher aqui)').first().json.odoo_api_key, 'crm.stage', 'search_read', [['|', ['team_id', '=', $json.crm_equipe_id], ['team_id', '=', false]]], { fields: ['id', 'name', 'sequence', 'is_won', 'team_id'], order: 'sequence asc' }] } }) }}",
+        "options": {}
+      },
+      "id": "crm-get-stages",
+      "name": "Buscar etapas do funil (Odoo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        40,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Configuracoes (preencher aqui)').first().json.odoo_url }}/jsonrpc",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ jsonrpc: '2.0', method: 'call', id: 3, params: { service: 'object', method: 'execute_kw', args: [$('Configuracoes (preencher aqui)').first().json.odoo_db, Number($('Configuracoes (preencher aqui)').first().json.odoo_uid), $('Configuracoes (preencher aqui)').first().json.odoo_api_key, 'crm.lead', 'search_read', [[['team_id', '=', $('Buscar clientes com CRM (Supabase)').item.json.crm_equipe_id], ...($('Buscar clientes com CRM (Supabase)').item.json.crm_empresa_id ? [['company_id', '=', $('Buscar clientes com CRM (Supabase)').item.json.crm_empresa_id]] : [])]], { fields: ['id', 'name', 'contact_name', 'partner_name', 'stage_id', 'active', 'expected_revenue', 'probability', 'create_date', 'source_id', 'medium_id', 'lost_reason_id', 'type'], context: { active_test: false }, order: 'create_date desc', limit: 2000 }] } }) }}",
+        "options": {}
+      },
+      "id": "crm-get-leads",
+      "name": "Buscar leads e perdas (Odoo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        300,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const cfg = $('Configuracoes (preencher aqui)').first().json;\nconst cli = $('Buscar clientes com CRM (Supabase)').item.json;\nconst stagesRes = $('Buscar etapas do funil (Odoo)').item.json;\nconst leadsRes = $input.item.json;\n\nif (stagesRes && stagesRes.error) throw new Error('Erro ao ler crm.stage: ' + JSON.stringify(stagesRes.error));\nif (leadsRes && leadsRes.error) throw new Error('Erro ao ler crm.lead: ' + JSON.stringify(leadsRes.error));\n\nconst stagesRaw = Array.isArray(stagesRes.result) ? stagesRes.result : [];\nconst leadsRaw = Array.isArray(leadsRes.result) ? leadsRes.result : [];\n\nconst cfgCli = Array.isArray(cli.config_cliente) ? cli.config_cliente[0] : (cli.config_cliente || {});\nconst painelRow = Array.isArray(cli.painel_dados) ? cli.painel_dados[0] : (cli.painel_dados || {});\nconst mapaEtapas = (cfgCli && cfgCli.mapa_etapas) ? cfgCli.mapa_etapas : {};\nconst canais = (cfgCli && cfgCli.canais) ? cfgCli.canais : { meta: { ativo: true, captacao: 'lp' }, google: { ativo: false, captacao: 'lp' } };\n\nfunction norm(s) {\n  return String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().trim();\n}\nfunction slugify(s) {\n  return norm(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'etapa';\n}\n\nconst mapaNorm = {};\nfor (const [k, v] of Object.entries(mapaEtapas)) mapaNorm[norm(k)] = v;\n\nfunction etapaParaFunil(stageName, isWon) {\n  const n = norm(stageName);\n  if (mapaNorm[n]) return mapaNorm[n];\n  if (isWon || n.includes('ganh') || n.includes('fechad')) return 'fechado';\n  if (n.includes('desqualific')) return 'desqualificado';\n  if (n.includes('definitiv')) return 'perdaDefinitiva';\n  if (n.includes('recuper') || n.includes('perda') || n.includes('perdid')) return 'perdaRecuperavel';\n  if (n.includes('proposta')) return 'proposta';\n  if (n.includes('visita') || n.includes('reuniao') || n.includes('agend')) return 'reuniao';\n  if (n.includes('qualific') || n.includes('orcamento') || n.includes('foto')) return 'qualificacao';\n  if (n.includes('abordag') || n.includes('contato')) return 'abordagem';\n  return 'lead-entrou';\n}\n\nconst teamStages = stagesRaw.filter(s => Array.isArray(s.team_id) && s.team_id[0] === cli.crm_equipe_id);\nconst etapasUso = teamStages.length ? teamStages : stagesRaw;\n\nconst stageById = {};\nconst etapasPainel = etapasUso.map(s => {\n  const obj = {\n    odoo_id: s.id,\n    id: slugify(s.name),\n    nome: s.name,\n    etapa_do_funil: etapaParaFunil(s.name, !!s.is_won),\n    leads: 0\n  };\n  stageById[s.id] = obj;\n  return obj;\n});\n\nfunction detectarPlataforma(sourceName) {\n  const n = norm(sourceName);\n  if (n.includes('google') && !n.includes('perfil') && !n.includes('negocio') && !n.includes('gbp')) return 'google';\n  if (n.includes('meta') || n.includes('facebook') || n.includes('instagram') || n === 'fb' || n === 'ig') return 'meta';\n  if (n.includes('conecta')) return 'condoconecta';\n  if (n.includes('email') || n.includes('mautic')) return 'email';\n  if (n.includes('whatsapp') || n.includes('wpp')) return 'whatsapp';\n  if (n.includes('site') || n.includes('organico')) return 'site';\n  return (!canais.google || !canais.google.ativo) ? 'meta' : 'outros';\n}\n\nfunction detectarOrigem(sourceName, mediumName, plataforma) {\n  const ns = norm(sourceName);\n  const nm = norm(mediumName);\n  if (ns.includes('conecta') || nm.includes('conecta')) return 'conecta';\n  if (ns.includes('email') || ns.includes('mautic') || nm.includes('email')) return 'email';\n  if (ns.includes('perfil') || ns.includes('negocio') || ns.includes('gbp')) return 'google';\n  if (ns.includes('instagram') && !nm.includes('lp') && !nm.includes('form')) return 'instagram';\n  if (ns.includes('facebook') && !nm.includes('lp') && !nm.includes('form')) return 'facebook';\n  if (ns.includes('whatsapp') || nm === 'whatsapp direto') return 'whatsapp';\n  if (ns.includes('site')) return 'site';\n  if (plataforma === 'meta' || plataforma === 'google') return 'formulario';\n  return 'formulario';\n}\n\nconst vendasZero = () => ({\n  abordagem: 0, qualificacao: 0, desqualificado: 0, reuniao: 0,\n  proposta: 0, valor_propostas: 0, fechado: 0, perda_recuperavel: 0, perda_definitiva: 0\n});\nconst vendas = { meta: vendasZero(), google: vendasZero() };\n\nconst origIds = ['formulario', 'conecta', 'instagram', 'google', 'whatsapp', 'facebook', 'site', 'email'];\nconst origMap = {};\nfor (const id of origIds) {\n  origMap[id] = { id, conectado: false, leads: 0, reunioes: 0, propostas: 0, valor_propostas: 0, contratos: 0, receita: 0 };\n}\n\nconst inicioCamp = cli.inicio_campanha ? String(cli.inicio_campanha).slice(0, 10) : null;\nconst leadsPainel = [];\nlet leadsMetaTotal = 0;\nlet leadsGoogleTotal = 0;\n\nfor (const l of leadsRaw) {\n  const entrouEm = l.create_date ? String(l.create_date).slice(0, 10) : '';\n  if (inicioCamp && entrouEm && entrouEm < inicioCamp) continue;\n\n  const stId = Array.isArray(l.stage_id) ? l.stage_id[0] : null;\n  const stName = Array.isArray(l.stage_id) ? l.stage_id[1] : 'Lead Entrou';\n  let stObj = stageById[stId];\n  if (!stObj) {\n    stObj = { id: slugify(stName), nome: stName, etapa_do_funil: etapaParaFunil(stName, false), leads: 0 };\n    stageById[stId || stName] = stObj;\n    etapasPainel.push(stObj);\n  }\n\n  const sourceName = Array.isArray(l.source_id) ? l.source_id[1] : '';\n  const mediumName = Array.isArray(l.medium_id) ? l.medium_id[1] : '';\n  const lostReason = Array.isArray(l.lost_reason_id) ? l.lost_reason_id[1] : '';\n  const valor = Number(l.expected_revenue || 0);\n  const ativo = l.active !== false;\n\n  const plataforma = detectarPlataforma(sourceName);\n  const origemId = detectarOrigem(sourceName, mediumName, plataforma);\n  const orig = origMap[origemId] || origMap.formulario;\n  orig.leads++;\n  orig.conectado = true;\n\n  if (plataforma === 'meta') leadsMetaTotal++;\n  else if (plataforma === 'google') leadsGoogleTotal++;\n\n  let fn = stObj.etapa_do_funil;\n  if (!ativo && fn !== 'fechado') {\n    const lr = norm(lostReason);\n    if (lr.includes('definitiv')) fn = 'perdaDefinitiva';\n    else if (lr.includes('desqualific')) fn = 'desqualificado';\n    else fn = 'perdaRecuperavel';\n  }\n\n  const v = (plataforma === 'meta' || plataforma === 'google') ? vendas[plataforma] : null;\n  if (fn === 'abordagem') {\n    if (v) v.abordagem++;\n  } else if (fn === 'qualificacao') {\n    if (v) { v.abordagem++; v.qualificacao++; }\n  } else if (fn === 'reuniao') {\n    if (v) { v.abordagem++; v.qualificacao++; v.reuniao++; }\n    orig.reunioes++;\n  } else if (fn === 'proposta') {\n    if (v) { v.abordagem++; v.qualificacao++; v.reuniao++; v.proposta++; v.valor_propostas += valor; }\n    orig.reunioes++; orig.propostas++; orig.valor_propostas += valor;\n  } else if (fn === 'fechado') {\n    if (v) { v.abordagem++; v.qualificacao++; v.reuniao++; v.proposta++; v.valor_propostas += valor; v.fechado++; }\n    orig.reunioes++; orig.propostas++; orig.valor_propostas += valor; orig.contratos++; orig.receita += valor;\n  } else if (fn === 'desqualificado') {\n    if (v) v.desqualificado++;\n  } else if (fn === 'perdaDefinitiva') {\n    if (v) v.perda_definitiva++;\n  } else if (fn === 'perdaRecuperavel') {\n    if (v) v.perda_recuperavel++;\n  }\n\n  if (ativo) {\n    stObj.leads++;\n    leadsPainel.push({\n      condominio: l.partner_name || l.name || 'Sem nome',\n      sindico: l.contact_name || '—',\n      etapa: stObj.id,\n      entrou_em: entrouEm,\n      plataforma,\n      ponto_contato: mediumName || (canais.meta && canais.meta.captacao === 'lp' ? 'formulario_lp' : 'formulario_nativo'),\n      origem: origemId\n    });\n  }\n}\n\nconst dados = JSON.parse(JSON.stringify((painelRow && painelRow.dados) || {}));\nconst nowSp = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().replace('Z', '-03:00');\n\ndados.cliente = {\n  nome: cli.nome,\n  dono: cli.dono_nome || (dados.cliente && dados.cliente.dono) || '',\n  segmento: cli.segmento || (dados.cliente && dados.cliente.segmento) || ''\n};\ndados.atualizado_em = nowSp;\n\ndados.plataformas = dados.plataformas || {};\nif (dados.plataformas.meta && dados.plataformas.meta.lp) {\n  const lpForm = Number(dados.plataformas.meta.lp.formularios || 0);\n  const nativo = Number(dados.plataformas.meta.formulario_nativo || 0);\n  if (lpForm + nativo < leadsMetaTotal && canais.meta && canais.meta.captacao !== 'nativo') {\n    dados.plataformas.meta.lp.formularios = Math.max(lpForm, leadsMetaTotal - nativo);\n  }\n}\nif (dados.plataformas.google && dados.plataformas.google.lp) {\n  const lpFormG = Number(dados.plataformas.google.lp.formularios || 0);\n  const nativoG = Number(dados.plataformas.google.formulario_nativo || 0);\n  if (lpFormG + nativoG < leadsGoogleTotal && canais.google && canais.google.captacao !== 'nativo') {\n    dados.plataformas.google.lp.formularios = Math.max(lpFormG, leadsGoogleTotal - nativoG);\n  }\n}\n\ndados.vendas_por_plataforma = vendas;\ndados.crm = {\n  etapas: etapasPainel.map(e => ({ id: e.id, nome: e.nome, etapa_do_funil: e.etapa_do_funil, leads: e.leads })),\n  leads: leadsPainel\n};\n\nconst metaConectada = !!(dados.plataformas.meta && (dados.plataformas.meta.impressoes > 0 || dados.plataformas.meta.valor_usado > 0));\nif (metaConectada) origMap.formulario.conectado = true;\ndados.origens = origIds.map(id => origMap[id]);\n\nreturn {\n  json: {\n    cliente_id: cli.id,\n    atualizado_em: nowSp,\n    resumo_debug: { total_crm: leadsRaw.length, ativos_kanban: leadsPainel.length, meta_leads: leadsMetaTotal },\n    dados,\n    supabase_url: cfg.supabase_url,\n    supabase_secret_key: cfg.supabase_secret_key\n  }\n};"
+      },
+      "id": "crm-processar",
+      "name": "Processar CRM e montar JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.supabase_url }}/rest/v1/painel_dados",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "on_conflict",
+              "value": "cliente_id"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "resolution=merge-duplicates,return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ cliente_id: $json.cliente_id, dados: $json.dados, atualizado_em: $json.atualizado_em }) }}",
+        "options": {}
+      },
+      "id": "crm-gravar",
+      "name": "Gravar painel_dados (Supabase)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        820,
+        20
+      ]
+    }
+  ],
+  "connections": {
+    "A cada 15 minutos": {
+      "main": [
+        [
+          {
+            "node": "Configuracoes (preencher aqui)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Testar agora": {
+      "main": [
+        [
+          {
+            "node": "Configuracoes (preencher aqui)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuracoes (preencher aqui)": {
+      "main": [
+        [
+          {
+            "node": "Buscar clientes com CRM (Supabase)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar clientes com CRM (Supabase)": {
+      "main": [
+        [
+          {
+            "node": "Buscar etapas do funil (Odoo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar etapas do funil (Odoo)": {
+      "main": [
+        [
+          {
+            "node": "Buscar leads e perdas (Odoo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar leads e perdas (Odoo)": {
+      "main": [
+        [
+          {
+            "node": "Processar CRM e montar JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processar CRM e montar JSON": {
+      "main": [
+        [
+          {
+            "node": "Gravar painel_dados (Supabase)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "tags": []
+}

@@ -1,0 +1,200 @@
+{
+  "cliente": {
+    "nome": "Aliança Pisos e Serviços Prediais",
+    "dono": "Quézia",
+    "segmento": "Pisos epóxi e PU, demarcação de vagas e recuperação de garagens para condomínios"
+  },
+  "atualizado_em": "2026-11-13T20:30:00-03:00",
+  "plataformas": {
+    "meta": {
+      "ativo": true,
+      "inicio": "2026-11-12",
+      "verba": 1200,
+      "valor_usado": 0,
+      "captacao": "lp",
+      "impressoes": 0,
+      "alcance": 0,
+      "cliques": 0,
+      "formulario_nativo": 0,
+      "lp": {
+        "visitas": 0,
+        "cliques_botao": 0,
+        "formularios": 0
+      }
+    },
+    "google": {
+      "ativo": false,
+      "inicio": "2026-11-12",
+      "verba": 0,
+      "valor_usado": 0,
+      "captacao": "lp",
+      "impressoes": 0,
+      "cliques": 0,
+      "formulario_nativo": 0,
+      "lp": {
+        "visitas": 0,
+        "cliques_botao": 0,
+        "formularios": 0
+      }
+    }
+  },
+  "vendas_por_plataforma": {
+    "meta": {
+      "abordagem": 0,
+      "qualificacao": 0,
+      "desqualificado": 0,
+      "reuniao": 0,
+      "proposta": 0,
+      "valor_propostas": 0,
+      "fechado": 0,
+      "perda_recuperavel": 0,
+      "perda_definitiva": 0
+    },
+    "google": {
+      "abordagem": 0,
+      "qualificacao": 0,
+      "desqualificado": 0,
+      "reuniao": 0,
+      "proposta": 0,
+      "valor_propostas": 0,
+      "fechado": 0,
+      "perda_recuperavel": 0,
+      "perda_definitiva": 0
+    }
+  },
+  "crm": {
+    "etapas": [
+      {
+        "id": "lead-entrou",
+        "nome": "Lead Entrou",
+        "etapa_do_funil": "lead-entrou",
+        "leads": 0
+      },
+      {
+        "id": "qualificacao",
+        "nome": "Qualificação",
+        "etapa_do_funil": "qualificacao",
+        "leads": 0
+      },
+      {
+        "id": "orcamento-fotos",
+        "nome": "Orçamento Fotos",
+        "etapa_do_funil": "qualificacao",
+        "leads": 0
+      },
+      {
+        "id": "visita-tecnica",
+        "nome": "Visita técnica",
+        "etapa_do_funil": "reuniao",
+        "leads": 0
+      },
+      {
+        "id": "proposta",
+        "nome": "Proposta",
+        "etapa_do_funil": "proposta",
+        "leads": 0
+      },
+      {
+        "id": "ganhou",
+        "nome": "Ganhou",
+        "etapa_do_funil": "fechado",
+        "leads": 0
+      },
+      {
+        "id": "perda-recuperavel",
+        "nome": "Perda recuperável",
+        "etapa_do_funil": "perdaRecuperavel",
+        "leads": 0
+      },
+      {
+        "id": "desqualificado",
+        "nome": "Lead desqualificado",
+        "etapa_do_funil": "desqualificado",
+        "leads": 0
+      }
+    ],
+    "leads": []
+  },
+  "origens": [
+    {
+      "id": "formulario",
+      "conectado": false,
+      "leads": 0,
+      "reunioes": 0,
+      "propostas": 0,
+      "valor_propostas": 0,
+      "contratos": 0,
+      "receita": 0
+    },
+    {
+      "id": "conecta",
+      "conectado": false,
+      "leads": 0,
+      "reunioes": 0,
+      "propostas": 0,
+      "valor_propostas": 0,
+      "contratos": 0,
+      "receita": 0
+    },
+    {
+      "id": "instagram",
+      "conectado": false,
+      "leads": 0,
+      "reunioes": 0,
+      "propostas": 0,
+      "valor_propostas": 0,
+      "contratos": 0,
+      "receita": 0
+    },
+    {
+      "id": "google",
+      "conectado": false,
+      "leads": 0,
+      "reunioes": 0,
+      "propostas": 0,
+      "valor_propostas": 0,
+      "contratos": 0,
+      "receita": 0
+    },
+    {
+      "id": "whatsapp",
+      "conectado": false,
+      "leads": 0,
+      "reunioes": 0,
+      "propostas": 0,
+      "valor_propostas": 0,
+      "contratos": 0,
+      "receita": 0
+    },
+    {
+      "id": "facebook",
+      "conectado": false,
+      "leads": 0,
+      "reunioes": 0,
+      "propostas": 0,
+      "valor_propostas": 0,
+      "contratos": 0,
+      "receita": 0
+    },
+    {
+      "id": "site",
+      "conectado": false,
+      "leads": 0,
+      "reunioes": 0,
+      "propostas": 0,
+      "valor_propostas": 0,
+      "contratos": 0,
+      "receita": 0
+    },
+    {
+      "id": "email",
+      "conectado": false,
+      "leads": 0,
+      "reunioes": 0,
+      "propostas": 0,
+      "valor_propostas": 0,
+      "contratos": 0,
+      "receita": 0
+    }
+  ]
+}

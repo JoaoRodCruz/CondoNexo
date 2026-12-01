@@ -1,0 +1,494 @@
+{
+  "name": "Condo NEXO · 03 Landing Page para o painel",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "nexo-lp",
+        "responseMode": "lastNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "id": "lp-webhook",
+      "name": "Webhook LP (POST nexo-lp)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -660,
+        -120
+      ],
+      "webhookId": "nexo-lp"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-url",
+              "name": "supabase_url",
+              "value": "https://daxebgbgzmimtiwidvaj.supabase.co",
+              "type": "string"
+            },
+            {
+              "id": "cfg-sb-key",
+              "name": "supabase_secret_key",
+              "value": "COLE_AQUI_SUA_SB_SECRET_KEY",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "lp-cfg-a",
+      "name": "Configuracoes Webhook (preencher aqui)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -400,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const raw = $input.item.json;\nconst body = (raw && raw.body && typeof raw.body === 'object') ? raw.body : raw;\n\nconst slug = String(body.cliente || '').trim().toLowerCase();\nconst eventoRaw = String(body.evento || '').trim().toLowerCase();\nconst validos = ['visita', 'clique_botao', 'formulario', 'whatsapp_conecta'];\nconst evento = validos.includes(eventoRaw) ? eventoRaw : 'visita';\n\nconst utm = (body.utm && typeof body.utm === 'object') ? body.utm : {};\nconst src = String(utm.utm_source || '').trim().toLowerCase();\n\nlet plataforma = 'direto';\nif (src.includes('google') || src === 'gads') plataforma = 'google';\nelse if (src.includes('conecta')) plataforma = 'condoconecta';\nelse if (src.includes('meta') || src.includes('fb') || src.includes('facebook') || src.includes('insta') || src === 'ig') plataforma = 'meta';\n\nreturn {\n  json: {\n    slug,\n    evento,\n    plataforma,\n    utm,\n    supabase_url: raw.supabase_url,\n    supabase_secret_key: raw.supabase_secret_key\n  }\n};"
+      },
+      "id": "lp-parse",
+      "name": "Normalizar evento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -140,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.supabase_url }}/rest/v1/clientes",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "select",
+              "value": "id,slug"
+            },
+            {
+              "name": "slug",
+              "value": "=eq.{{ $json.slug }}"
+            },
+            {
+              "name": "limit",
+              "value": "1"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "lp-find-cli",
+      "name": "Buscar cliente por slug",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        120,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Normalizar evento').item.json.supabase_url }}/rest/v1/lp_eventos",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Normalizar evento').item.json.supabase_secret_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ cliente_id: $json.id, evento: $('Normalizar evento').item.json.evento, plataforma: $('Normalizar evento').item.json.plataforma, utm: $('Normalizar evento').item.json.utm }) }}",
+        "options": {}
+      },
+      "id": "lp-insert",
+      "name": "Gravar em lp_eventos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        380,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: { ok: true } };"
+      },
+      "id": "lp-ok",
+      "name": "Responder OK",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        620,
+        -120
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "lp-cron",
+      "name": "Consolidar a cada 5 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -660,
+        160
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "lp-manual",
+      "name": "Testar consolidacao agora",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg2-url",
+              "name": "supabase_url",
+              "value": "https://daxebgbgzmimtiwidvaj.supabase.co",
+              "type": "string"
+            },
+            {
+              "id": "cfg2-sb-key",
+              "name": "supabase_secret_key",
+              "value": "COLE_AQUI_SUA_SB_SECRET_KEY",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "lp-cfg-b",
+      "name": "Configuracoes Consolidacao (preencher aqui)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -400,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.supabase_url }}/rest/v1/clientes",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "select",
+              "value": "id,slug,nome,inicio_campanha,painel_dados(dados)"
+            },
+            {
+              "name": "ativo",
+              "value": "eq.true"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "lp-get-clis",
+      "name": "Buscar clientes (Supabase)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -140,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Configuracoes Consolidacao (preencher aqui)').first().json.supabase_url }}/rest/v1/lp_eventos",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "select",
+              "value": "evento,plataforma,criado_em"
+            },
+            {
+              "name": "cliente_id",
+              "value": "=eq.{{ $json.id }}"
+            },
+            {
+              "name": "criado_em",
+              "value": "=gte.{{ ($json.inicio_campanha || '2026-01-01') + 'T00:00:00-03:00' }}"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $('Configuracoes Consolidacao (preencher aqui)').first().json.supabase_secret_key }}"
+            },
+            {
+              "name": "Range",
+              "value": "0-99999"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "id": "lp-get-evts",
+      "name": "Buscar lp_eventos do cliente",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        120,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const cfg = $('Configuracoes Consolidacao (preencher aqui)').first().json;\nconst cli = $('Buscar clientes (Supabase)').item.json;\nconst evts = Array.isArray($input.item.json.body) ? $input.item.json.body : [];\n\nconst soma = {\n  meta: { visitas: 0, cliques_botao: 0, formularios: 0 },\n  google: { visitas: 0, cliques_botao: 0, formularios: 0 }\n};\n\nfor (const ev of evts) {\n  const p = ev.plataforma === 'google' ? 'google' : (ev.plataforma === 'meta' ? 'meta' : null);\n  if (!p) continue;\n  if (ev.evento === 'visita') soma[p].visitas++;\n  else if (ev.evento === 'clique_botao') soma[p].cliques_botao++;\n  else if (ev.evento === 'formulario') soma[p].formularios++;\n}\n\nconst painelRow = Array.isArray(cli.painel_dados) ? cli.painel_dados[0] : (cli.painel_dados || {});\nconst dados = JSON.parse(JSON.stringify((painelRow && painelRow.dados) || {}));\nconst nowSp = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString().replace('Z', '-03:00');\n\ndados.atualizado_em = nowSp;\ndados.plataformas = dados.plataformas || {};\ndados.plataformas.meta = dados.plataformas.meta || { ativo: true, inicio: cli.inicio_campanha, verba: 0, valor_usado: 0, captacao: 'lp', impressoes: 0, alcance: 0, cliques: 0, formulario_nativo: 0 };\ndados.plataformas.google = dados.plataformas.google || { ativo: false, inicio: cli.inicio_campanha, verba: 0, valor_usado: 0, captacao: 'lp', impressoes: 0, cliques: 0, formulario_nativo: 0 };\n\ndados.plataformas.meta.lp = soma.meta;\ndados.plataformas.google.lp = soma.google;\n\nreturn {\n  json: {\n    cliente_id: cli.id,\n    atualizado_em: nowSp,\n    dados,\n    supabase_url: cfg.supabase_url,\n    supabase_secret_key: cfg.supabase_secret_key\n  }\n};"
+      },
+      "id": "lp-merge",
+      "name": "Somar eventos e montar JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        380,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.supabase_url }}/rest/v1/painel_dados",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "on_conflict",
+              "value": "cliente_id"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $json.supabase_secret_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "resolution=merge-duplicates,return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ cliente_id: $json.cliente_id, dados: $json.dados, atualizado_em: $json.atualizado_em }) }}",
+        "options": {}
+      },
+      "id": "lp-save",
+      "name": "Gravar painel_dados (Supabase)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        620,
+        240
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook LP (POST nexo-lp)": {
+      "main": [
+        [
+          {
+            "node": "Configuracoes Webhook (preencher aqui)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuracoes Webhook (preencher aqui)": {
+      "main": [
+        [
+          {
+            "node": "Normalizar evento",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar evento": {
+      "main": [
+        [
+          {
+            "node": "Buscar cliente por slug",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar cliente por slug": {
+      "main": [
+        [
+          {
+            "node": "Gravar em lp_eventos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar em lp_eventos": {
+      "main": [
+        [
+          {
+            "node": "Responder OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consolidar a cada 5 min": {
+      "main": [
+        [
+          {
+            "node": "Configuracoes Consolidacao (preencher aqui)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Testar consolidacao agora": {
+      "main": [
+        [
+          {
+            "node": "Configuracoes Consolidacao (preencher aqui)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuracoes Consolidacao (preencher aqui)": {
+      "main": [
+        [
+          {
+            "node": "Buscar clientes (Supabase)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar clientes (Supabase)": {
+      "main": [
+        [
+          {
+            "node": "Buscar lp_eventos do cliente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar lp_eventos do cliente": {
+      "main": [
+        [
+          {
+            "node": "Somar eventos e montar JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Somar eventos e montar JSON": {
+      "main": [
+        [
+          {
+            "node": "Gravar painel_dados (Supabase)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Sao_Paulo"
+  },
+  "tags": []
+}
+
