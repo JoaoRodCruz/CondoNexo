@@ -1942,10 +1942,12 @@
     var headers = { 'Content-Type': 'application/json' };
     var tok = await getAccessToken();
     if (tok) headers['Authorization'] = 'Bearer ' + tok;
+    var body = Object.assign({ cliente_id: SESSION.clienteAtual ? SESSION.clienteAtual.id : null }, payload);
+    if (tok) body.access_token = tok;
     var res = await fetch(url, {
       method: 'POST',
       headers: headers,
-      body: JSON.stringify(Object.assign({ cliente_id: SESSION.clienteAtual ? SESSION.clienteAtual.id : null }, payload))
+      body: JSON.stringify(body)
     });
     if (res.status === 401 || res.status === 403) throw { code:'sem_permissao' };
     if (res.status === 429) throw { code:'rate_limited' };
@@ -2259,15 +2261,17 @@
         var headers = { 'Content-Type': 'application/json' };
         var tok = await getAccessToken();
         if (tok) headers['Authorization'] = 'Bearer ' + tok;
+        var waBody = {
+          cliente_id: SESSION.clienteAtual ? SESSION.clienteAtual.id : null,
+          whatsapp: tel,
+          nome: DADOS.dono,
+          mensagem: $('wa-msg').textContent
+        };
+        if (tok) waBody.access_token = tok;
         var res = await fetch(url, {
           method: 'POST',
           headers: headers,
-          body: JSON.stringify({
-            cliente_id: SESSION.clienteAtual ? SESSION.clienteAtual.id : null,
-            whatsapp: tel,
-            nome: DADOS.dono,
-            mensagem: $('wa-msg').textContent
-          })
+          body: JSON.stringify(waBody)
         });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         $('wa-note').textContent = 'Resumo enviado para ' + tel + ' via Agente Condo NEXO.';
@@ -2812,13 +2816,28 @@
   async function chamarWebhookEquipe(payload){
     var url = nexoCfg().N8N_WEBHOOK_EQUIPE;
     if (!url) throw new Error('Configure N8N_WEBHOOK_EQUIPE em app/config.js para gerenciar usuários no Supabase Auth com segurança.');
-    var headers = { 'Content-Type': 'application/json' };
-    var tok = await getAccessToken();
-    if (tok) headers['Authorization'] = 'Bearer ' + tok;
-    var res = await fetch(url, { method: 'POST', headers: headers, body: JSON.stringify(payload) });
-    var data = await res.json().catch(function(){ return {}; });
-    if (!res.ok || data.ok === false) throw new Error(data.error || data.message || 'Erro ao comunicar com o n8n (' + res.status + ').');
-    return data;
+
+    async function enviar(tok){
+      var headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok };
+      var body = Object.assign({}, payload, { access_token: tok });
+      var res = await fetch(url, { method: 'POST', headers: headers, body: JSON.stringify(body) });
+      var data = await res.json().catch(function(){ return {}; });
+      return { res: res, data: data };
+    }
+
+    var tok = await getAccessToken(false);
+    if (!tok) tok = await getAccessToken(true);
+    if (!tok) throw new Error('Sua sessão no painel expirou. Clique em Sair e faça login novamente.');
+
+    var out = await enviar(tok);
+    if (out.res.status === 401) {
+      var tokNovo = await getAccessToken(true);
+      if (tokNovo && tokNovo !== tok) out = await enviar(tokNovo);
+    }
+    if (!out.res.ok || out.data.ok === false) {
+      throw new Error(out.data.error || out.data.message || 'Erro ao comunicar com o n8n (' + out.res.status + ').');
+    }
+    return out.data;
   }
 
   function abrirModalEditarUsuario(u){
@@ -3368,10 +3387,18 @@
   function nexoCfg(){ return window.NEXO_CONFIG || {}; }
   function ehPerfilCondo(){ return !SESSION.acesso || SESSION.acesso.perfil === 'master' || SESSION.acesso.perfil === 'dev'; }
 
-  async function getAccessToken(){
+  async function getAccessToken(forcarRefresh){
     if (!sb) return null;
     var res = await sb.auth.getSession();
-    return res && res.data && res.data.session ? res.data.session.access_token : null;
+    var sess = res && res.data && res.data.session;
+    var exp = sess && sess.expires_at ? (sess.expires_at * 1000) : 0;
+    if (forcarRefresh || !sess || !sess.access_token || (exp && exp - Date.now() < 60000)) {
+      try {
+        var ref = await sb.auth.refreshSession();
+        if (ref && ref.data && ref.data.session) sess = ref.data.session;
+      } catch (e) {}
+    }
+    return sess && sess.access_token ? sess.access_token : null;
   }
 
   async function salvarConfigCliente(patch, msgId, okTexto, clientePatch){

@@ -63,7 +63,7 @@
             },
             {
               "name": "Authorization",
-              "value": "={{ ($json.headers && ($json.headers.authorization || $json.headers.Authorization)) || '' }}"
+              "value": "={{ ($json.headers && ($json.headers.authorization || $json.headers.Authorization)) || ($json.body && $json.body.access_token ? ('Bearer ' + $json.body.access_token) : '') }}"
             }
           ]
         },
@@ -135,7 +135,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const cfg = $('Configuracoes (preencher aqui)').item.json;\nconst body = (cfg && cfg.body && typeof cfg.body === 'object') ? cfg.body : {};\nconst userRes = $('Validar sessao JWT (Supabase)').item.json;\nconst acessoBody = $input.item.json && $input.item.json.body;\nconst acesso = Array.isArray(acessoBody) ? acessoBody[0] : null;\n\nfunction gerarSenha() {\n  const letras = 'abcdefghjkmnpqrstuvwxyz';\n  const nums = '23456789';\n  let out = 'Nexo-';\n  for (let i = 0; i < 4; i++) out += nums[Math.floor(Math.random() * nums.length)];\n  out += letras[Math.floor(Math.random() * letras.length)] + letras[Math.floor(Math.random() * letras.length)];\n  return out;\n}\n\nfunction normalizarIds(lista, fallbackId) {\n  const arr = Array.isArray(lista) ? lista : (fallbackId ? [fallbackId] : []);\n  return [...new Set(arr.map(x => String(x || '').trim()).filter(Boolean))];\n}\n\nif (!userRes || !userRes.id) {\n  return { json: { rota: 'erro', status: 401, error: 'Sessão inválida ou expirada. Faça login novamente.' } };\n}\nif (!acesso || !acesso.ativo || !['master', 'dev'].includes(acesso.perfil)) {\n  return { json: { rota: 'erro', status: 403, error: 'Apenas perfis Master e Desenvolvedor podem gerenciar acessos.' } };\n}\n\nconst acao = String(body.acao || '').trim().toLowerCase();\nif (!['criar', 'editar', 'resetar', 'remover'].includes(acao)) {\n  return { json: { rota: 'erro', status: 400, error: 'Ação inválida. Use criar, editar, resetar ou remover.' } };\n}\n\nconst perfisValidos = ['master', 'dev', 'dono', 'equipe'];\nconst perfil = String(body.perfil || 'equipe').trim().toLowerCase();\nconst nome = String(body.nome || '').trim();\nconst email = String(body.email || '').trim().toLowerCase();\nconst loginRaw = String(body.login || '').trim().toLowerCase();\nconst cargo = String(body.cargo || '').trim();\nconst verTodos = body.ver_todos_clientes !== undefined\n  ? Boolean(body.ver_todos_clientes)\n  : (['master', 'dev'].includes(perfil) && !body.cliente_id && (!Array.isArray(body.clientes_ids) || body.clientes_ids.length === 0));\nconst clientesIds = verTodos ? [] : normalizarIds(body.clientes_ids, body.cliente_id);\nconst clienteIdPrincipal = verTodos ? null : (clientesIds[0] || null);\nconst trocarSenha = body.trocar_senha !== undefined ? Boolean(body.trocar_senha) : true;\n\nconst senhaInformada = typeof body.senha === 'string' && body.senha.trim() ? body.senha.trim() : '';\nconst senhaSugerida = typeof body.senha_sugerida === 'string' && body.senha_sugerida.trim() ? body.senha_sugerida.trim() : '';\nconst senhaFinal = senhaInformada || senhaSugerida || gerarSenha();\n\nif (acao === 'criar') {\n  if (!nome) {\n    return { json: { rota: 'erro', status: 400, error: 'Informe o nome do usuário.' } };\n  }\n  if (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) {\n    return { json: { rota: 'erro', status: 400, error: 'Informe um e-mail válido.' } };\n  }\n  if (loginRaw && !/^[a-z0-9._@-]{3,60}$/.test(loginRaw)) {\n    return { json: { rota: 'erro', status: 400, error: 'O login deve ter de 3 a 60 caracteres (letras, números, ponto, traço ou underline, sem espaços).' } };\n  }\n  if (!perfisValidos.includes(perfil)) {\n    return { json: { rota: 'erro', status: 400, error: 'Perfil inválido.' } };\n  }\n  if (senhaFinal.length < 8) {\n    return { json: { rota: 'erro', status: 400, error: 'A senha precisa ter pelo menos 8 caracteres.' } };\n  }\n  if (!verTodos && clientesIds.length === 0) {\n    return { json: { rota: 'erro', status: 400, error: 'Selecione ao menos um ambiente (cliente) ou marque Todos os ambientes.' } };\n  }\n}\n\nif (acao === 'editar') {\n  if (!body.acesso_id) {\n    return { json: { rota: 'erro', status: 400, error: 'ID do acesso não informado.' } };\n  }\n  if (body.perfil !== undefined && !perfisValidos.includes(perfil)) {\n    return { json: { rota: 'erro', status: 400, error: 'Perfil inválido.' } };\n  }\n  if (loginRaw && !/^[a-z0-9._@-]{3,60}$/.test(loginRaw)) {\n    return { json: { rota: 'erro', status: 400, error: 'O login deve ter de 3 a 60 caracteres sem espaços.' } };\n  }\n  if (!verTodos && clientesIds.length === 0) {\n    return { json: { rota: 'erro', status: 400, error: 'Selecione ao menos um ambiente (cliente) ou marque Todos os ambientes.' } };\n  }\n}\n\nif (acao === 'resetar') {\n  if (!body.user_id || !body.acesso_id) {\n    return { json: { rota: 'erro', status: 400, error: 'Usuário ou acesso não informado para reset de senha.' } };\n  }\n  if (senhaInformada && senhaInformada.length < 8) {\n    return { json: { rota: 'erro', status: 400, error: 'A nova senha precisa ter pelo menos 8 caracteres.' } };\n  }\n}\n\nif (acao === 'remover') {\n  if (!body.acesso_id || !body.user_id) {\n    return { json: { rota: 'erro', status: 400, error: 'Usuário ou acesso não informado para remoção.' } };\n  }\n  if (String(body.user_id) === String(userRes.id)) {\n    return { json: { rota: 'erro', status: 400, error: 'Você não pode remover o seu próprio acesso.' } };\n  }\n}\n\nconst editPatch = {\n  nome: nome || undefined,\n  login: body.login !== undefined ? (loginRaw || null) : undefined,\n  cargo: body.cargo !== undefined ? cargo : undefined,\n  perfil: body.perfil !== undefined ? perfil : undefined,\n  trocar_senha: body.trocar_senha !== undefined ? trocarSenha : undefined,\n  ver_todos_clientes: verTodos,\n  clientes_ids: clientesIds,\n  cliente_id: clienteIdPrincipal\n};\nfor (const k of Object.keys(editPatch)) {\n  if (editPatch[k] === undefined) delete editPatch[k];\n}\n\nreturn {\n  json: {\n    rota: acao,\n    acao,\n    nome,\n    login: loginRaw || null,\n    email,\n    cargo,\n    perfil,\n    ver_todos_clientes: verTodos,\n    clientes_ids: clientesIds,\n    cliente_id: clienteIdPrincipal,\n    trocar_senha: trocarSenha,\n    acesso_id: body.acesso_id || null,\n    user_id: body.user_id || null,\n    senha_provisoria: senhaFinal,\n    edit_patch: editPatch,\n    supabase_url: cfg.supabase_url,\n    supabase_secret_key: cfg.supabase_secret_key\n  }\n};"
+        "jsCode": "const cfg = $('Configuracoes (preencher aqui)').item.json;\nconst body = (cfg && cfg.body && typeof cfg.body === 'object') ? cfg.body : {};\nconst userRes = $('Validar sessao JWT (Supabase)').item.json;\nconst acessoBody = $input.item.json && $input.item.json.body;\nconst acesso = Array.isArray(acessoBody) ? acessoBody[0] : null;\n\nfunction gerarSenha() {\n  const letras = 'abcdefghjkmnpqrstuvwxyz';\n  const nums = '23456789';\n  let out = 'Nexo-';\n  for (let i = 0; i < 4; i++) out += nums[Math.floor(Math.random() * nums.length)];\n  out += letras[Math.floor(Math.random() * letras.length)] + letras[Math.floor(Math.random() * letras.length)];\n  return out;\n}\n\nfunction normalizarIds(lista, fallbackId) {\n  const arr = Array.isArray(lista) ? lista : (fallbackId ? [fallbackId] : []);\n  return [...new Set(arr.map(x => String(x || '').trim()).filter(Boolean))];\n}\n\nif (!userRes || !userRes.id) {\n  const rawErr = String((userRes && (userRes.msg || userRes.message || userRes.error_description || userRes.error)) || '');\n  const semToken = !(cfg && cfg.headers && (cfg.headers.authorization || cfg.headers.Authorization)) && !(body && body.access_token);\n  let msgErro = 'Sessão inválida ou expirada. Faça login novamente.';\n  if (semToken) {\n    msgErro = 'Token de sessão não recebido pelo n8n. Atualize a página (Ctrl+F5) ou faça login novamente.';\n  } else if (/invalid api key|apikey/i.test(rawErr)) {\n    msgErro = 'Chave supabase_secret_key inválida no nó de configurações do n8n.';\n  }\n  return { json: { rota: 'erro', status: 401, error: msgErro } };\n}\nif (!acesso || !acesso.ativo || !['master', 'dev'].includes(acesso.perfil)) {\n  return { json: { rota: 'erro', status: 403, error: 'Apenas perfis Master e Desenvolvedor podem gerenciar acessos.' } };\n}\n\nconst acao = String(body.acao || '').trim().toLowerCase();\nif (!['criar', 'editar', 'resetar', 'remover'].includes(acao)) {\n  return { json: { rota: 'erro', status: 400, error: 'Ação inválida. Use criar, editar, resetar ou remover.' } };\n}\n\nconst perfisValidos = ['master', 'dev', 'dono', 'equipe'];\nconst perfil = String(body.perfil || 'equipe').trim().toLowerCase();\nconst nome = String(body.nome || '').trim();\nconst email = String(body.email || '').trim().toLowerCase();\nconst loginRaw = String(body.login || '').trim().toLowerCase();\nconst cargo = String(body.cargo || '').trim();\nconst verTodos = body.ver_todos_clientes !== undefined\n  ? Boolean(body.ver_todos_clientes)\n  : (['master', 'dev'].includes(perfil) && !body.cliente_id && (!Array.isArray(body.clientes_ids) || body.clientes_ids.length === 0));\nconst clientesIds = verTodos ? [] : normalizarIds(body.clientes_ids, body.cliente_id);\nconst clienteIdPrincipal = verTodos ? null : (clientesIds[0] || null);\nconst trocarSenha = body.trocar_senha !== undefined ? Boolean(body.trocar_senha) : true;\n\nconst senhaInformada = typeof body.senha === 'string' && body.senha.trim() ? body.senha.trim() : '';\nconst senhaSugerida = typeof body.senha_sugerida === 'string' && body.senha_sugerida.trim() ? body.senha_sugerida.trim() : '';\nconst senhaFinal = senhaInformada || senhaSugerida || gerarSenha();\n\nif (acao === 'criar') {\n  if (!nome) {\n    return { json: { rota: 'erro', status: 400, error: 'Informe o nome do usuário.' } };\n  }\n  if (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) {\n    return { json: { rota: 'erro', status: 400, error: 'Informe um e-mail válido.' } };\n  }\n  if (loginRaw && !/^[a-z0-9._@-]{3,60}$/.test(loginRaw)) {\n    return { json: { rota: 'erro', status: 400, error: 'O login deve ter de 3 a 60 caracteres (letras, números, ponto, traço ou underline, sem espaços).' } };\n  }\n  if (!perfisValidos.includes(perfil)) {\n    return { json: { rota: 'erro', status: 400, error: 'Perfil inválido.' } };\n  }\n  if (senhaFinal.length < 8) {\n    return { json: { rota: 'erro', status: 400, error: 'A senha precisa ter pelo menos 8 caracteres.' } };\n  }\n  if (!verTodos && clientesIds.length === 0) {\n    return { json: { rota: 'erro', status: 400, error: 'Selecione ao menos um ambiente (cliente) ou marque Todos os ambientes.' } };\n  }\n}\n\nif (acao === 'editar') {\n  if (!body.acesso_id) {\n    return { json: { rota: 'erro', status: 400, error: 'ID do acesso não informado.' } };\n  }\n  if (body.perfil !== undefined && !perfisValidos.includes(perfil)) {\n    return { json: { rota: 'erro', status: 400, error: 'Perfil inválido.' } };\n  }\n  if (loginRaw && !/^[a-z0-9._@-]{3,60}$/.test(loginRaw)) {\n    return { json: { rota: 'erro', status: 400, error: 'O login deve ter de 3 a 60 caracteres sem espaços.' } };\n  }\n  if (!verTodos && clientesIds.length === 0) {\n    return { json: { rota: 'erro', status: 400, error: 'Selecione ao menos um ambiente (cliente) ou marque Todos os ambientes.' } };\n  }\n}\n\nif (acao === 'resetar') {\n  if (!body.user_id || !body.acesso_id) {\n    return { json: { rota: 'erro', status: 400, error: 'Usuário ou acesso não informado para reset de senha.' } };\n  }\n  if (senhaInformada && senhaInformada.length < 8) {\n    return { json: { rota: 'erro', status: 400, error: 'A nova senha precisa ter pelo menos 8 caracteres.' } };\n  }\n}\n\nif (acao === 'remover') {\n  if (!body.acesso_id || !body.user_id) {\n    return { json: { rota: 'erro', status: 400, error: 'Usuário ou acesso não informado para remoção.' } };\n  }\n  if (String(body.user_id) === String(userRes.id)) {\n    return { json: { rota: 'erro', status: 400, error: 'Você não pode remover o seu próprio acesso.' } };\n  }\n}\n\nconst editPatch = {\n  nome: nome || undefined,\n  login: body.login !== undefined ? (loginRaw || null) : undefined,\n  cargo: body.cargo !== undefined ? cargo : undefined,\n  perfil: body.perfil !== undefined ? perfil : undefined,\n  trocar_senha: body.trocar_senha !== undefined ? trocarSenha : undefined,\n  ver_todos_clientes: verTodos,\n  clientes_ids: clientesIds,\n  cliente_id: clienteIdPrincipal\n};\nfor (const k of Object.keys(editPatch)) {\n  if (editPatch[k] === undefined) delete editPatch[k];\n}\n\nreturn {\n  json: {\n    rota: acao,\n    acao,\n    nome,\n    login: loginRaw || null,\n    email,\n    cargo,\n    perfil,\n    ver_todos_clientes: verTodos,\n    clientes_ids: clientesIds,\n    cliente_id: clienteIdPrincipal,\n    trocar_senha: trocarSenha,\n    acesso_id: body.acesso_id || null,\n    user_id: body.user_id || null,\n    senha_provisoria: senhaFinal,\n    edit_patch: editPatch,\n    supabase_url: cfg.supabase_url,\n    supabase_secret_key: cfg.supabase_secret_key\n  }\n};"
       },
       "id": "eq-preparar",
       "name": "Validar acesso e preparar acao",
@@ -645,6 +645,52 @@
     },
     {
       "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const res = $input.item.json || {};\nconst st = Number(res.statusCode || 200);\nconst b = (res.body && typeof res.body === 'object') ? res.body : {};\nif (st >= 400) {\n  const raw = String(b.msg || b.message || b.error_description || b.error || 'Não foi possível atualizar a senha no Supabase Auth.');\n  return { json: { reset_ok: false, status: st, error: raw } };\n}\nreturn { json: { reset_ok: true } };"
+      },
+      "id": "eq-check-auth-reset",
+      "name": "Checar senha Auth",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        820,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.reset_ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "eq-if-reset-ok",
+      "name": "Senha atualizada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        320
+      ]
+    },
+    {
+      "parameters": {
         "method": "PATCH",
         "url": "={{ $('Validar acesso e preparar acao').item.json.supabase_url }}/rest/v1/acessos",
         "sendQuery": true,
@@ -686,7 +732,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        840,
+        1280,
         320
       ]
     },
@@ -703,7 +749,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1100,
+        1540,
         320
       ]
     },
@@ -1033,7 +1079,36 @@
       "main": [
         [
           {
+            "node": "Checar senha Auth",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Checar senha Auth": {
+      "main": [
+        [
+          {
+            "node": "Senha atualizada?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Senha atualizada?": {
+      "main": [
+        [
+          {
             "node": "Atualizar flag trocar_senha",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder Erro",
             "type": "main",
             "index": 0
           }
